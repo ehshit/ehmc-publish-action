@@ -142,6 +142,42 @@ function statusOf(error: unknown): number | undefined {
   return (error as { status?: number }).status;
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  label: string,
+  attempts = 5,
+): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const response = await fetch(url, init);
+      if (response.status === 429 || response.status >= 500) {
+        lastError = new Error(`${label} HTTP ${response.status}`);
+        if (attempt < attempts) {
+          info(`${label} got HTTP ${response.status}, retrying (${attempt}/${attempts - 1})`);
+          await sleep(attempt * 2500);
+          continue;
+        }
+      }
+      return response;
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) {
+        info(`${label} failed (${getErrorMessage(error)}), retrying (${attempt}/${attempts - 1})`);
+        await sleep(attempt * 2500);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError;
+}
+
 function normalizePath(value: string): string {
   return value.replace(/\\/g, "/").replace(/^\.\//, "");
 }
@@ -448,11 +484,11 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
     const form = new FormData();
     form.append("data", JSON.stringify(data));
     form.append(primaryPart, new Blob([await fs.readFile(primary)]), path.basename(primary));
-    const response = await fetch("https://api.modrinth.com/v2/version", {
+    const response = await fetchWithRetry("https://api.modrinth.com/v2/version", {
       method: "POST",
       headers,
       body: form,
-    });
+    }, "Modrinth upload");
     const createText = await response.text();
     if (!response.ok) {
       throw new Error(`Modrinth upload failed (${response.status}): ${createText}`);
@@ -485,14 +521,14 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
       const extraForm = new FormData();
       extraForm.append("data", JSON.stringify(extraData));
       extraForm.append(partName, new Blob([await fs.readFile(file)]), baseName);
-      const extraResponse = await fetch(`https://api.modrinth.com/v2/version/${encodeURIComponent(version.id)}/file`, {
+      const extraResponse = await fetchWithRetry(`https://api.modrinth.com/v2/version/${encodeURIComponent(version.id)}/file`, {
         method: "POST",
         headers: {
           Authorization: token,
           "User-Agent": USER_AGENT,
         },
         body: extraForm,
-      });
+      }, "Modrinth file upload");
       await readJson(extraResponse, "Modrinth file upload");
       info(`Added file to Modrinth version ${version.id}: ${baseName}`);
     }
@@ -513,7 +549,7 @@ async function uploadCurseForgeFile(
   form.append("metadata", JSON.stringify(metadata));
   form.append("file", new Blob([bytes]), path.basename(file));
 
-  const response = await fetch(
+  const response = await fetchWithRetry(
     `https://${endpoint}.curseforge.com/api/projects/${projectId}/upload-file`,
     {
       method: "POST",
@@ -523,6 +559,7 @@ async function uploadCurseForgeFile(
       },
       body: form,
     },
+    "CurseForge upload",
   );
   const result = await readJson<{ id?: number }>(response, "CurseForge upload");
   if (!result.id) throw new Error("CurseForge upload returned no file id");

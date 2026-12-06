@@ -407,22 +407,14 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
     throw new Error("game-versions is required for Modrinth publishing");
   }
 
+  const primary = config.primaryFile;
+  const extras = config.files.filter((file) => file !== primary);
+  const primaryPart = "file-primary";
+  const primaryType = /-sources\.jar$/i.test(path.basename(primary)) ? "sources-jar" : undefined;
+
   const form = new FormData();
-  const partNames: string[] = [];
-  const fileTypes: Record<string, string> = {};
+  form.append(primaryPart, new Blob([await fs.readFile(primary)]), path.basename(primary));
 
-  for (let index = 0; index < config.files.length; index++) {
-    const file = config.files[index];
-    const partName = `file-${index}`;
-    const bytes = await fs.readFile(file);
-    partNames.push(partName);
-    form.append(partName, new Blob([bytes]), path.basename(file));
-    if (/-sources\.jar$/i.test(path.basename(file))) {
-      fileTypes[partName] = "sources-jar";
-    }
-  }
-
-  const primaryIndex = config.files.indexOf(config.primaryFile);
   const data: Record<string, unknown> = {
     project_id: projectId,
     name: config.name,
@@ -436,10 +428,10 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
     loaders: config.loaders,
     featured: getBooleanInput("modrinth-featured"),
     status: getInput("modrinth-status") || "listed",
-    file_parts: partNames,
-    primary_file: partNames[primaryIndex] || partNames[0],
+    file_parts: [primaryPart],
+    primary_file: primaryPart,
   };
-  if (Object.keys(fileTypes).length > 0) data.file_types = fileTypes;
+  if (primaryType) data.file_types = { [primaryPart]: primaryType };
 
   form.append("data", new Blob([JSON.stringify(data)], { type: "application/json" }), "data.json");
 
@@ -457,6 +449,30 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
     setOutput("modrinth-version-id", version.id);
     setOutput("modrinth-version-url", versionUrl);
     info(`Published to Modrinth: ${projectId}/${version.id} (${versionUrl})`);
+
+    for (let index = 0; index < extras.length; index++) {
+      const file = extras[index];
+      const partName = `file-${index}`;
+      const extraForm = new FormData();
+      extraForm.append(partName, new Blob([await fs.readFile(file)]), path.basename(file));
+      const extraData: Record<string, unknown> = {
+        file_parts: [partName],
+      };
+      if (/-sources\.jar$/i.test(path.basename(file))) {
+        extraData.file_types = { [partName]: "sources-jar" };
+      }
+      extraForm.append("data", new Blob([JSON.stringify(extraData)], { type: "application/json" }), "data.json");
+      const extraResponse = await fetch(`https://api.modrinth.com/v2/version/${encodeURIComponent(version.id)}/file`, {
+        method: "POST",
+        headers: {
+          Authorization: token,
+          "User-Agent": USER_AGENT,
+        },
+        body: extraForm,
+      });
+      await readJson(extraResponse, "Modrinth file upload");
+      info(`Added file to Modrinth version ${version.id}: ${path.basename(file)}`);
+    }
   } else {
     info("Published to Modrinth: unknown version id");
   }

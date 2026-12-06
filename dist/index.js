@@ -515,7 +515,9 @@ async function publishCurseforge(config) {
         releaseType: config.versionType,
         isMarkedForManualRelease: false,
         relations: {
-            projects: config.dependencies.flatMap((dependency) => dependency.curseforge ? [dependency.curseforge] : []),
+            projects: config.dependencies.flatMap((dependency) => dependency.curseforge && dependency.curseforge.projectID != null
+                ? [{ projectID: dependency.curseforge.projectID, type: dependency.curseforge.type }]
+                : []),
         },
     };
     const primaryId = await uploadCurseForgeFile(token, projectId, endpoint, baseMetadata, config.primaryFile);

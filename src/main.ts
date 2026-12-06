@@ -412,9 +412,6 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
   const primaryPart = "file-primary";
   const primaryType = /-sources\.jar$/i.test(path.basename(primary)) ? "sources-jar" : undefined;
 
-  const form = new FormData();
-  form.append(primaryPart, new Blob([await fs.readFile(primary)]), path.basename(primary));
-
   const data: Record<string, unknown> = {
     project_id: projectId,
     name: config.name,
@@ -433,7 +430,9 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
   };
   if (primaryType) data.file_types = { [primaryPart]: primaryType };
 
+  const form = new FormData();
   form.append("data", JSON.stringify(data));
+  form.append(primaryPart, new Blob([await fs.readFile(primary)]), path.basename(primary));
 
   const response = await fetch("https://api.modrinth.com/v2/version", {
     method: "POST",
@@ -453,15 +452,15 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
     for (let index = 0; index < extras.length; index++) {
       const file = extras[index];
       const partName = `file-${index}`;
-      const extraForm = new FormData();
-      extraForm.append(partName, new Blob([await fs.readFile(file)]), path.basename(file));
       const extraData: Record<string, unknown> = {
         file_parts: [partName],
       };
       if (/-sources\.jar$/i.test(path.basename(file))) {
         extraData.file_types = { [partName]: "sources-jar" };
       }
+      const extraForm = new FormData();
       extraForm.append("data", JSON.stringify(extraData));
+      extraForm.append(partName, new Blob([await fs.readFile(file)]), path.basename(file));
       const extraResponse = await fetch(`https://api.modrinth.com/v2/version/${encodeURIComponent(version.id)}/file`, {
         method: "POST",
         headers: {

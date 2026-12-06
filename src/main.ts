@@ -433,7 +433,7 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
   };
   if (primaryType) data.file_types = { [primaryPart]: primaryType };
 
-  form.append("data", JSON.stringify(data));
+  form.append("data", new Blob([JSON.stringify(data)], { type: "application/json" }), "data.json");
 
   const response = await fetch("https://api.modrinth.com/v2/version", {
     method: "POST",
@@ -461,7 +461,7 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
       if (/-sources\.jar$/i.test(path.basename(file))) {
         extraData.file_types = { [partName]: "sources-jar" };
       }
-      extraForm.append("data", JSON.stringify(extraData));
+      extraForm.append("data", new Blob([JSON.stringify(extraData)], { type: "application/json" }), "data.json");
       const extraResponse = await fetch(`https://api.modrinth.com/v2/version/${encodeURIComponent(version.id)}/file`, {
         method: "POST",
         headers: {

@@ -563,8 +563,8 @@ async function publishCurseforge(config: PublishConfig): Promise<void> {
     isMarkedForManualRelease: false,
     relations: {
       projects: config.dependencies.flatMap((dependency) =>
-        dependency.curseforge && dependency.curseforge.projectID != null
-          ? [{ projectID: dependency.curseforge.projectID, type: dependency.curseforge.type }]
+        dependency.curseforge
+          ? [{ slug: dependency.curseforge.slug, type: dependency.curseforge.type }]
           : [],
       ),
     },

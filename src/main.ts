@@ -543,7 +543,7 @@ async function uploadCurseForgeFile(
   endpoint: string,
   metadata: Record<string, unknown>,
   file: string,
-): Promise<number> {
+): Promise<number | undefined> {
   const form = new FormData();
   const bytes = await fs.readFile(file);
   form.append("metadata", JSON.stringify(metadata));
@@ -561,7 +561,15 @@ async function uploadCurseForgeFile(
     },
     "CurseForge upload",
   );
-  const result = await readJson<{ id?: number }>(response, "CurseForge upload");
+  const bodyText = await response.text();
+  if (!response.ok) {
+    if (/duplicate/i.test(bodyText)) {
+      info(`CurseForge already has ${path.basename(file)}, skipping`);
+      return undefined;
+    }
+    throw new Error(`CurseForge upload failed (${response.status}): ${bodyText}`);
+  }
+  const result = JSON.parse(bodyText) as { id?: number };
   if (!result.id) throw new Error("CurseForge upload returned no file id");
   return result.id;
 }
@@ -617,6 +625,10 @@ async function publishCurseforge(config: PublishConfig): Promise<void> {
 
   for (const file of config.files) {
     if (file === config.primaryFile) continue;
+    if (/-sources\.jar$/i.test(path.basename(file))) {
+      info(`CurseForge: skipping ${path.basename(file)} (sources go to Modrinth/GitHub only)`);
+      continue;
+    }
     const label = /-sources\.jar$/i.test(path.basename(file)) ? "sources" : path.basename(file);
     const metadata: Record<string, unknown> = {
       ...baseMetadata,
@@ -627,8 +639,12 @@ async function publishCurseforge(config: PublishConfig): Promise<void> {
     await uploadCurseForgeFile(token, projectId, endpoint, metadata, file);
   }
 
-  setOutput("curseforge-file-id", primaryId);
-  info(`Published to CurseForge: ${projectId}/${primaryId}`);
+  if (primaryId != null) {
+    setOutput("curseforge-file-id", String(primaryId));
+    info(`Published to CurseForge: ${projectId}/${primaryId}`);
+  } else {
+    info(`CurseForge already has the primary file for ${config.version}, nothing new uploaded`);
+  }
 }
 
 async function run(): Promise<void> {

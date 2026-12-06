@@ -104,6 +104,10 @@ inputs:
     description: "CurseForge game endpoint, e.g. minecraft"
     required: false
     default: "minecraft"
+  curseforge-environment:
+    description: "CurseForge environment: client, server, or both (required by CurseForge since 2026)"
+    required: false
+    default: "client"
 
 outputs:
   github-release-url:

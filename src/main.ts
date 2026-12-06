@@ -430,38 +430,36 @@ async function publishModrinth(config: PublishConfig): Promise<void> {
   };
   if (primaryType) data.file_types = { [primaryPart]: primaryType };
 
-  const form = new FormData();
-  form.append("data", JSON.stringify(data));
-  form.append(primaryPart, new Blob([await fs.readFile(primary)]), path.basename(primary));
+  const headers = { Authorization: token, "User-Agent": USER_AGENT };
 
-  const response = await fetch("https://api.modrinth.com/v2/version", {
-    method: "POST",
-    headers: {
-      Authorization: token,
-      "User-Agent": USER_AGENT,
-    },
-    body: form,
-  });
-  const createText = await response.text();
-  let version: { id?: string; files?: Array<{ filename?: string }> } = {};
-  if (response.ok) {
-    version = createText ? (JSON.parse(createText) as { id?: string; files?: Array<{ filename?: string }> }) : {};
-  } else if (/already|exist|duplicate/i.test(createText)) {
-    info("Modrinth version already exists, reusing it");
-    const listResponse = await fetch(
-      `https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}/version?game_versions=${encodeURIComponent(JSON.stringify(config.gameVersions))}`,
-      { headers: { Authorization: token, "User-Agent": USER_AGENT } },
-    );
-    const versions = await readJson<
-      Array<{ id?: string; version_number?: string; files?: Array<{ filename?: string }> }>
-    >(listResponse, "Modrinth list versions");
-    const existing = versions.find((entry) => entry.version_number === config.version);
-    if (!existing) {
+  const listResponse = await fetch(
+    `https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}/version?game_versions=${encodeURIComponent(JSON.stringify(config.gameVersions))}`,
+    { headers },
+  );
+  const listed = await readJson<
+    Array<{ id?: string; version_number?: string; files?: Array<{ filename?: string }> }>
+  >(listResponse, "Modrinth list versions");
+  let version: { id?: string; files?: Array<{ filename?: string }> } =
+    listed.find((entry) => entry.version_number === config.version) ?? {};
+
+  if (version.id) {
+    info(`Modrinth version ${config.version} already exists (${version.id}), reusing`);
+  } else {
+    const form = new FormData();
+    form.append("data", JSON.stringify(data));
+    form.append(primaryPart, new Blob([await fs.readFile(primary)]), path.basename(primary));
+    const response = await fetch("https://api.modrinth.com/v2/version", {
+      method: "POST",
+      headers,
+      body: form,
+    });
+    const createText = await response.text();
+    if (!response.ok) {
       throw new Error(`Modrinth upload failed (${response.status}): ${createText}`);
     }
-    version = existing;
-  } else {
-    throw new Error(`Modrinth upload failed (${response.status}): ${createText}`);
+    version = createText
+      ? (JSON.parse(createText) as { id?: string; files?: Array<{ filename?: string }> })
+      : {};
   }
 
   if (version.id) {
@@ -547,6 +545,14 @@ async function publishCurseforge(config: PublishConfig): Promise<void> {
   const loaderNames = config.loaders.map(capitalize);
   const gameVersionNames = [...config.gameVersions, ...loaderNames];
   if (config.java) gameVersionNames.push(`Java ${config.java}`);
+  const environment = (getInput("curseforge-environment") || "client").toLowerCase();
+  if (environment === "both") {
+    gameVersionNames.push("Client", "Server");
+  } else if (environment === "server") {
+    gameVersionNames.push("Server");
+  } else {
+    gameVersionNames.push("Client");
+  }
 
   const baseMetadata: Record<string, unknown> = {
     changelog: config.changelog,
